@@ -57,6 +57,14 @@ export class Redactor {
     return result;
   }
 
+  /** Scrubs `"key": value` pairs with a secret key out of free text, e.g. an error message quoting JSON. */
+  redactText(text: string): string {
+    if (!text.includes('"')) return text;
+    return text.replace(/"([^"\\]+)"\s*:\s*("(?:[^"\\]|\\.)*"?|[^,}\]\s]+)/g, (match, key: string) =>
+      this.isSecretKey(key) ? `"${key}":"${REDACTED}"` : match,
+    );
+  }
+
   redactQuery(query: Record<string, string | string[]> | null): Record<string, string | string[]> | null {
     if (!query) return null;
     const result: Record<string, string | string[]> = {};

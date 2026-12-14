@@ -11,17 +11,20 @@
     <button id="xhr">XHR (like axios)</button>
     <button id="crash">Throw uncaught error</button>
     <button id="route">pushState /checkout</button>
+    <button id="report">Report a problem</button>
     <pre id="out"></pre>
     <!-- Without a bundler, tell the browser where @api-studio-core/core lives. -->
     <script type="importmap">{ "imports": { "@api-studio-core/core": "/packages/core/dist/index.mjs" } }</script>
     <script type="module">
       import { ApiStudio } from '/packages/browser/dist/index.mjs';
 
+      window.ApiStudio = ApiStudio; // for the console
       ApiStudio.init({
         apiKey: 'demo-key',
         baseUrl: location.origin + '/ingest',
         app: { name: 'Playground', version: '1.0.0', build: '1' },
         flushIntervalMs: 1000,
+        activityTrail: true,
       });
       ApiStudio.setUser({ id: 'tester-1' });
       const out = document.getElementById('out');
@@ -40,6 +43,7 @@
         x.send(JSON.stringify({ name: 'A' }));
       };
       document.getElementById('route').onclick = () => history.pushState({}, '', '/checkout');
+      document.getElementById('report').onclick = async () => show('report ' + (await ApiStudio.reportProblem()));
       document.getElementById('crash').onclick = () => {
         setTimeout(function checkoutTotal() {
           const order = undefined;

@@ -1,6 +1,8 @@
 import { captureText, type CapturedBody } from './body';
 import { PersistentQueue } from './queue';
 import { parseQuery, Redactor } from './redaction';
+import { buildReport, type SupportReport, type SupportReportOptions } from './report';
+import { ActivityTrail } from './trail';
 import type {
   ApiLog,
   ApiStudioOptions,
@@ -48,6 +50,8 @@ export class ApiStudioClient {
     ApiStudioOptions;
   readonly sessionId = randomId();
   readonly redactor: Redactor;
+  /** The on-device activity trail, when `activityTrail` is on. */
+  readonly trail?: ActivityTrail;
   private user?: UserInfo;
   private app?: AppInfo;
   private installId?: string;
@@ -64,7 +68,7 @@ export class ApiStudioClient {
     options: ApiStudioOptions,
     readonly adapter: PlatformAdapter,
   ) {
-    if (!options?.apiKey) throw new Error('API Studio: apiKey is required.');
+    if (!options?.apiKey && !options?.activityTrail) throw new Error('API Studio: apiKey is required (or turn on activityTrail).');
     this.options = {
       baseUrl: DEFAULT_BASE_URL,
       maxBodyChars: 64 * 1024,
@@ -84,7 +88,10 @@ export class ApiStudioClient {
     const onError = (error: unknown) => this.debug('Storage error', error);
     this.logQueue = new PersistentQueue<ApiLog>('apistudio.logs', this.options.maxQueueSize, storage, onError);
     this.errorQueue = new PersistentQueue<ErrorEvent>('apistudio.errors', this.options.maxQueueSize, storage, onError);
-    const common = { apiKey: options.apiKey, fetch: adapter.fetch, log: (m: string) => this.debug(m) };
+    if (options.activityTrail) {
+      this.trail = new ActivityTrail(options.activityTrail === true ? {} : options.activityTrail, this.sessionId, this.redactor, storage, onError);
+    }
+    const common = { apiKey: options.apiKey ?? '', fetch: adapter.fetch, log: (m: string) => this.debug(m) };
     this.logUploader = new Uploader({
       ...common,
       url: `${this.options.baseUrl}/api/v1/logs/batch`,
@@ -107,15 +114,25 @@ export class ApiStudioClient {
     return this.options.enabled !== false;
   }
 
+  /** False without an API key: nothing is queued for upload or sent. */
+  private get uploads(): boolean {
+    return Boolean(this.options.apiKey);
+  }
+
   /** Hooks up automatic capture and starts sending. Called by `ApiStudio.init`. */
   start(): void {
     if (!this.enabled) return;
     void this.loadInstallId();
+    if (this.trail) {
+      this.trail.record({ category: 'app', message: 'App started', data: { ...this.app } });
+      void this.trail.prune();
+    }
     try {
       this.uninstall = this.adapter.install?.(this);
     } catch (error) {
       this.debug('Could not install instrumentation', error);
     }
+    if (!this.uploads) return;
     this.timer = setInterval(() => void this.flush(), this.options.flushIntervalMs);
     (this.timer as unknown as { unref?: () => void }).unref?.(); // never keep a Node process alive
     void this.flush();
@@ -128,6 +145,7 @@ export class ApiStudioClient {
     this.failureTimer = undefined;
     this.uninstall?.();
     this.uninstall = undefined;
+    void this.trail?.persist();
     return this.flush(true);
   }
 
@@ -202,8 +220,11 @@ export class ApiStudioClient {
       this.addHttpBreadcrumb(log);
       if (this.options.beforeSendLog) log = this.options.beforeSendLog(log);
       if (log) {
-        this.logQueue.push(log);
-        this.onLogQueued(log);
+        this.trail?.apiCall(log);
+        if (this.uploads) {
+          this.logQueue.push(log);
+          this.onLogQueued(log);
+        }
       }
     } catch (error) {
       this.debug('Could not record a request', error);
@@ -262,6 +283,69 @@ export class ApiStudioClient {
       ...(message && message.length > MAX_BREADCRUMB_MESSAGE ? { message: `${message.slice(0, MAX_BREADCRUMB_MESSAGE)}…` } : {}),
     });
     if (this.breadcrumbs.length > MAX_BREADCRUMBS) this.breadcrumbs.splice(0, this.breadcrumbs.length - MAX_BREADCRUMBS);
+    this.addToTrail(breadcrumb);
+  }
+
+  /** API calls go to the trail from `recordRequest`, after `beforeSendLog`. */
+  private addToTrail({ category, message, level, data, timestamp }: Breadcrumb): void {
+    if (!this.trail || category === 'http') return;
+    try {
+      const to = data?.to ?? message?.split('→ ').pop()?.trim();
+      if (category === 'navigation' && typeof to === 'string') this.trail.screen(to, timestamp);
+      else this.trail.record({ category, message: message ?? category, level, data, timestamp });
+    } catch (error) {
+      this.debug('Could not record activity', error);
+    }
+  }
+
+  /** Records the screen the user is on, for crashes and problem reports. */
+  trackScreen(name: string): void {
+    this.addBreadcrumb({ category: 'navigation', message: name, data: { to: name } });
+  }
+
+  /** Records a tap on `label`, for crashes and problem reports. */
+  trackTap(label: string): void {
+    this.addBreadcrumb({ category: 'tap', message: `Tapped ${label}` });
+  }
+
+  // ---- problem reports ------------------------------------------------
+
+  /** Builds a problem report from the activity trail. Nothing is sent. */
+  async buildSupportReport(options: SupportReportOptions = {}): Promise<SupportReport> {
+    const trail = this.trail;
+    if (!trail || !this.enabled) throw new Error('API Studio: turn on `activityTrail` in init() to build problem reports.');
+    const generatedAt = new Date();
+    const { entries, calls } = await trail.read();
+    const custom = this.redactor.redactBody(jsonSafe({ ...(await this.reportContext(trail)), ...options.extra })) as Record<string, unknown>;
+    const context = this.context();
+    return buildReport({
+      entries,
+      calls,
+      context: {
+        ...context,
+        device: { ...context.device, ...(trail.isOnline === undefined ? {} : { internet: trail.isOnline ? 'working' : 'not working' }) },
+        ...(Object.keys(custom).length ? { custom } : {}),
+      },
+      options,
+      generatedAt,
+      lifecycleTracked: this.adapter.tracksLifecycle === true,
+    });
+  }
+
+  private async reportContext(trail: ActivityTrail): Promise<Record<string, unknown>> {
+    const provider = trail.options.reportContext;
+    if (!provider) return {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('took longer than 3 seconds')), 3000);
+      });
+      return await Promise.race([Promise.resolve(provider()), late]);
+    } catch (error) {
+      return { report_context_error: String((error as Error)?.message ?? error) };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   captureException(error: unknown, context: CaptureContext = {}): void {
@@ -285,6 +369,8 @@ export class ApiStudioClient {
       };
       if (this.options.beforeSendError) event = this.options.beforeSendError(event);
       if (event) {
+        this.trail?.crash(event);
+        if (!this.uploads) return;
         this.errorQueue.push(event);
         // Send the error now, with the API calls that led to it, rather than
         // risk the app closing before the next tick. If it does close, both
@@ -304,6 +390,7 @@ export class ApiStudioClient {
 
   /** Sends everything queued now. Errors go first. */
   async flush(force = false): Promise<void> {
+    if (!this.uploads) return;
     try {
       await this.errorUploader.flush(force);
       await this.logUploader.flush(force);
@@ -314,7 +401,7 @@ export class ApiStudioClient {
 
   /** Saves both queues right away; crash handlers await this before the app dies. */
   persist(): Promise<void> {
-    return Promise.all([this.errorQueue.persistNow(), this.logQueue.persistNow()]).then(() => undefined);
+    return Promise.all([this.errorQueue.persistNow(), this.logQueue.persistNow(), this.trail?.persist()]).then(() => undefined);
   }
 
   private async loadInstallId(): Promise<void> {
@@ -363,6 +450,20 @@ export function describeError(error: unknown): { type: string; message?: string;
   }
   if (typeof error === 'string') return { type: 'Error', message: error };
   return { type: typeof error, message: String(error) };
+}
+
+/** Any value in a form JSON can encode, so an app's details can never break a report. */
+function jsonSafe(value: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => {
+      try {
+        const text = JSON.stringify(item, (_k, v) => (typeof v === 'bigint' ? String(v) : v));
+        return [key, text === undefined ? String(item) : JSON.parse(text)];
+      } catch {
+        return [key, String(item)];
+      }
+    }),
+  );
 }
 
 function safeStringify(value: unknown): string {

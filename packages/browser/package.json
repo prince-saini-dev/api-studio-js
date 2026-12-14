@@ -1,6 +1,6 @@
 {
   "name": "@api-studio-core/browser",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "API Studio for web apps: fetch/XHR logs, crashes, and breadcrumbs.",
   "license": "MIT",
   "homepage": "https://apistudio.cloud",
@@ -16,7 +16,7 @@
     "build": "tsup"
   },
   "dependencies": {
-    "@api-studio-core/core": "0.1.0"
+    "@api-studio-core/core": "0.2.0"
   },
   "keywords": [
     "browser",

@@ -46,7 +46,8 @@ import { NavigationContainer, useNavigationContainerRef } from '@react-navigatio
 import { trackNavigation } from '@api-studio-core/react-native';
 
 const navigationRef = useNavigationContainerRef();
-<NavigationContainer ref={navigationRef} onStateChange={trackNavigation(navigationRef)}>
+const track = useMemo(() => trackNavigation(navigationRef), []);
+<NavigationContainer ref={navigationRef} onReady={track} onStateChange={track}>
 ```
 
 ## Report errors yourself
@@ -61,11 +62,56 @@ ApiStudio.captureMessage('Payment sheet closed without result');
 ApiStudio.addBreadcrumb({ category: 'user', message: 'Tapped Pay' });
 ```
 
+## Problem reports from your users
+
+With `activityTrail` on, the SDK keeps a timeline of screens, taps, API calls, app pauses, outages and
+crashes on the device, across launches. A user can send it to your support team as one report. This
+works **without an API key**.
+
+```ts
+import NetInfo from '@react-native-community/netinfo'; // optional: shows when the internet was missing
+
+ApiStudio.init({
+  // apiKey can be left out: nothing is uploaded then
+  storage: AsyncStorage,
+  netInfo: NetInfo,
+  app: { version: '2.4.0', build: '118' },
+  activityTrail: {
+    reportContext: async () => ({ last_sync: await lastSync(), pending_orders: await pendingOrders() }),
+  },
+});
+
+ApiStudio.trackTap('Pay now'); // taps are not recorded by themselves in React Native
+
+// Behind a "Report a problem" button, after asking what went wrong:
+await ApiStudio.shareSupportReport({ note });
+```
+
+React Native cannot share files by itself, so the report is shared as plain text. To share a PDF, pass
+`shareFile`, for example with Expo:
+
+```ts
+await ApiStudio.shareSupportReport({
+  note,
+  shareFile: async (report) => {
+    const { uri } = await Print.printToFileAsync({ html: report.html });
+    await Sharing.shareAsync(uri, { mimeType: 'application/pdf' });
+  },
+});
+```
+
+`ApiStudio.buildSupportReport()` returns `html`, `text`, `json` and `findings` for your own upload, and
+`ApiStudio.clearActivityTrail()` deletes everything, e.g. on sign-out.
+
+Off by default. While it is on, the trail and the last 50 API calls (redacted, bodies cut at 8,000
+characters) are stored on the device for up to 7 days. Nothing is sent until the user shares a report.
+Tell your users what a report contains. What the user types is never recorded.
+
 ## Options
 
 | Option | Default | |
 |---|---|---|
-| `apiKey` | required | Key from the portal |
+| `apiKey` | required | Key from the portal. Optional with `activityTrail` |
 | `enabled` | `true` | Turn the SDK off without removing calls |
 | `captureNetwork` / `captureErrors` | `true` | Automatic capture |
 | `storage` | none | `AsyncStorage` for the offline and crash queue |
@@ -74,6 +120,8 @@ ApiStudio.addBreadcrumb({ category: 'user', message: 'Tapped Pay' });
 | `ignoreUrls` | `[]` | Substrings or RegExps never logged |
 | `maxBodyChars` | `65536` | Longer bodies are cut and marked truncated |
 | `beforeSendLog` / `beforeSendError` | | Change an item, or return `null` to drop it |
+| `activityTrail` | off | On-device timeline for problem reports (`true` or settings) |
+| `netInfo` | none | `NetInfo`, to note outages in the trail |
 | `debug` | `false` | Print SDK diagnostics |
 
 ## Limits

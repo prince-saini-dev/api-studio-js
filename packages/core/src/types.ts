@@ -1,3 +1,5 @@
+import type { ActivityTrailOptions } from './trail';
+
 /** Wire types for the API Studio ingestion protocol (backend docs/sdk-protocol.md). */
 
 export interface SdkInfo {
@@ -108,8 +110,12 @@ export interface CaptureContext {
 }
 
 export interface ApiStudioOptions {
-  /** The project/environment key from the API Studio portal. */
-  apiKey: string;
+  /**
+   * The project/environment key from the API Studio portal. May be left out
+   * when `activityTrail` is on: everything then stays on the device until
+   * the user shares a problem report.
+   */
+  apiKey?: string;
   /** Defaults to the hosted API Studio backend. */
   baseUrl?: string;
   /** Turn the SDK off (e.g. in production builds) without removing calls. Default true. */
@@ -140,6 +146,12 @@ export interface ApiStudioOptions {
   maxQueueSize?: number;
   /** Persists the offline queue across launches. */
   storage?: KeyValueStorage;
+  /**
+   * Keeps an on-device trail of screens, taps, API calls, outages and crashes
+   * for problem reports. Off by default; `true` uses the defaults. It also
+   * stores the last 50 API calls (redacted) on the device.
+   */
+  activityTrail?: boolean | ActivityTrailOptions;
   /** Change or drop (return null) a log before it is queued. */
   beforeSendLog?: (log: ApiLog) => ApiLog | null;
   /** Change or drop (return null) an error before it is queued. */
@@ -155,6 +167,8 @@ export interface PlatformAdapter {
   fetch: typeof fetch;
   device(): DeviceInfo;
   storage?: KeyValueStorage;
+  /** True when the platform reports app pauses with `client.trail.setPaused`. */
+  tracksLifecycle?: boolean;
   /** Hook up automatic capture; returns a function that undoes it. */
   install?(client: import('./client').ApiStudioClient): () => void;
 }

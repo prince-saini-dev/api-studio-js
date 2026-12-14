@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('react-native', () => ({ Platform: { OS: 'android', Version: 34, constants: { Model: 'Pixel 8', Manufacturer: 'Google' } } }));
+vi.mock('react-native', () => ({ Share: {}, AppState: undefined, Platform: { OS: 'android', Version: 34, constants: { Model: 'Pixel 8', Manufacturer: 'Google' } } }));
 
 describe('React Native SDK', () => {
   it('reports fatal JS errors, saves them, then calls the previous handler', async () => {

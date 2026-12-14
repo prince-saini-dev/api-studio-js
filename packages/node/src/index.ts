@@ -18,7 +18,7 @@ import {
 
 export * from '@api-studio-core/core';
 
-export const SDK_VERSION = '0.1.0';
+export const SDK_VERSION = '0.2.0';
 
 export interface NodeOptions extends ApiStudioOptions {
   /** Instrument the http/https modules (axios, got, node-fetch, SDK clients). Default true. */

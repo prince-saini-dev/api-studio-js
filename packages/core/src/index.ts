@@ -5,4 +5,6 @@ export { PersistentQueue } from './queue';
 export { DEFAULT_REDACT_HEADERS, DEFAULT_REDACT_KEYS, parseQuery, REDACTED, Redactor } from './redaction';
 export { classify, Uploader } from './uploader';
 export { createApiStudio, type ApiStudioSdk } from './sdk';
+export { buildReport, type SupportReport, type SupportReportOptions } from './report';
+export { ActivityTrail, type ActivityTrailOptions, type TrailEntry } from './trail';
 export * from './types';

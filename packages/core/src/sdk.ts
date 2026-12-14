@@ -1,4 +1,5 @@
 import { ApiStudioClient, type RecordedRequest } from './client';
+import type { SupportReport, SupportReportOptions } from './report';
 import type { ApiStudioOptions, AppInfo, Breadcrumb, CaptureContext, PlatformAdapter, UserInfo } from './types';
 
 /** The public `ApiStudio` object each platform package exports. Every call is safe before `init`. */
@@ -11,6 +12,14 @@ export interface ApiStudioSdk<O extends ApiStudioOptions = ApiStudioOptions> {
   captureException(error: unknown, context?: CaptureContext): void;
   captureMessage(message: string, context?: CaptureContext): void;
   addBreadcrumb(breadcrumb: Breadcrumb): void;
+  /** Records the screen the user is on. `trackNavigation` and the browser SDK do this for you. */
+  trackScreen(name: string): void;
+  /** Records a tap. The browser SDK does this for you when `activityTrail` is on. */
+  trackTap(label: string): void;
+  /** Builds a problem report from the activity trail, for your own upload. Rejects when `activityTrail` is off. */
+  buildSupportReport(options?: SupportReportOptions): Promise<SupportReport>;
+  /** Deletes the activity trail, e.g. on sign-out. */
+  clearActivityTrail(): Promise<void>;
   /** Records a request made by an HTTP client the SDK does not instrument. */
   recordRequest(request: RecordedRequest): void;
   /** Sends everything queued now. */
@@ -41,6 +50,11 @@ export function createApiStudio<O extends ApiStudioOptions>(adapter: (options: O
     captureException: (error, context) => client?.captureException(error, context),
     captureMessage: (message, context) => client?.captureMessage(message, context),
     addBreadcrumb: (breadcrumb) => client?.addBreadcrumb(breadcrumb),
+    trackScreen: (name) => client?.trackScreen(name),
+    trackTap: (label) => client?.trackTap(label),
+    buildSupportReport: (options) =>
+      client?.buildSupportReport(options) ?? Promise.reject(new Error('API Studio: call init() with `activityTrail` first.')),
+    clearActivityTrail: () => client?.trail?.clear() ?? Promise.resolve(),
     recordRequest: (request) => client?.recordRequest(request),
     flush: () => client?.flush(true) ?? Promise.resolve(),
     async close() {

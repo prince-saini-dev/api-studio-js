@@ -17,6 +17,7 @@ Every SDK:
 * redacts secrets on the device (`Authorization`, cookies, `password`, `token`, …)
 * batches uploads and keeps an offline queue with retry and backoff
 * never logs its own uploads, and never throws into your app
+* can keep an on-device activity trail for problem reports from your users, with or without an API key (`activityTrail`)
 * records `session_id`, device, app version/build, tester (`setUser`), and SDK
 
 ## Development

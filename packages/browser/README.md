@@ -30,3 +30,21 @@ plus `captureNavigation` (default `true`).
 
 Your API must allow the browser to read response bodies (CORS). Opaque
 `no-cors` responses are logged without a body.
+
+## Problem reports from your users
+
+```ts
+ApiStudio.init({ activityTrail: true, app: { version: '2.4.0' } }); // an API key is optional here
+
+reportButton.onclick = () => ApiStudio.reportProblem(); // asks what went wrong, then shares or downloads the report
+```
+
+The trail records pages, clicks, API calls, outages, crashes and when the tab was hidden. The report is
+one HTML file, which can be printed to PDF. Use `shareSupportReport({ note })` with your own form,
+`buildSupportReport()` for your own upload, and `clearActivityTrail()` on sign-out. Two tabs of the
+same site share one stored trail, and the tab that saves last wins.
+
+Off by default. While it is on, the trail and the last 50 API calls (redacted, bodies cut at 8,000
+characters) are stored on the device for up to 7 days. Nothing is sent until the user shares a report.
+Tell your users what a report contains. What the user types is never recorded, but the visible text of
+a tapped control is, unless you set `recordTapText` to `false`.

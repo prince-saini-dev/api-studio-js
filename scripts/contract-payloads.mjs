@@ -7,7 +7,7 @@ const captured = {};
 const client = new ApiStudioClient(
   { apiKey: 'k', baseUrl: 'https://ingest.test', app: { name: 'Shop', version: '1.0.0', build: '7' } },
   {
-    sdk: { name: 'api_studio.react_native', version: '0.1.0', platform: 'react-native' },
+    sdk: { name: 'api_studio.react_native', version: '0.2.0', platform: 'react-native' },
     device: () => ({ os: 'android', os_version: '34', model: 'Pixel 8' }),
     fetch: async (url, init) => {
       captured[url.endsWith('logs/batch') ? 'logs' : 'errors'] = JSON.parse(String(init.body));

@@ -17,6 +17,8 @@ export class PersistentQueue<T> {
     private readonly maxSize: number,
     private readonly storage?: KeyValueStorage,
     private readonly onError: (error: unknown) => void = () => {},
+    /** How long pushes wait to be written together. */
+    private readonly writeDelayMs = 0,
   ) {}
 
   get size(): number {
@@ -47,6 +49,25 @@ export class PersistentQueue<T> {
     this.items.push(item);
     if (this.items.length > this.maxSize) this.items.splice(0, this.items.length - this.maxSize);
     this.scheduleWrite();
+  }
+
+  all(): T[] {
+    return [...this.items];
+  }
+
+  /** Keeps only the items `keep` returns true for. Load first. */
+  retain(keep: (item: T) => boolean): void {
+    const kept = this.items.filter(keep);
+    if (kept.length === this.items.length) return;
+    this.items = kept;
+    this.scheduleWrite();
+  }
+
+  /** Deletes everything, saved items included. */
+  async clear(): Promise<void> {
+    await this.load();
+    this.items = [];
+    await this.persistNow();
   }
 
   peek(count: number): T[] {
@@ -82,8 +103,9 @@ export class PersistentQueue<T> {
   private scheduleWrite(): void {
     if (!this.storage || this.writeScheduled) return;
     this.writeScheduled = true;
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       if (this.writeScheduled) void this.persistNow();
-    }, 0);
+    }, this.writeDelayMs);
+    if (this.writeDelayMs) (timer as unknown as { unref?: () => void }).unref?.(); // never keep a Node process alive
   }
 }
