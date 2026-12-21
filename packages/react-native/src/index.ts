@@ -124,8 +124,14 @@ function flushInBackground(client: ApiStudioClient): () => void {
   try {
     const subscription = AppState?.addEventListener?.('change', (state) => {
       // iOS passes through 'inactive' for a call or Control Center: the app is still in use.
-      if (state === 'background') client.trail?.setPaused(true);
-      if (state === 'active') client.trail?.setPaused(false);
+      if (state === 'background') {
+        client.trail?.setPaused(true);
+        client.onBackground();
+      }
+      if (state === 'active') {
+        client.trail?.setPaused(false);
+        client.onForeground();
+      }
       if (state === 'background' || state === 'inactive') {
         void client.persist().then(() => client.flush(true));
       }
@@ -197,6 +203,7 @@ export function trackNavigation(navigationRef: { getCurrentRoute(): { name: stri
         message: previous ? `${previous} → ${current}` : current,
         data: { from: previous ?? null, to: current },
       });
+      ApiStudio.client?.trackAnalyticsScreen(current);
       previous = current;
     } catch {
       // Never break navigation.

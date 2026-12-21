@@ -23,6 +23,10 @@ The SDK records:
 * every `fetch` and XHR request (axios included), with secrets redacted in the browser
 * uncaught errors and unhandled promise rejections
 * route changes (`history.pushState`, back/forward) as breadcrumbs
+* app analytics for the portal's Analytics page: sessions, a screen view for every page path,
+  and your own events with `ApiStudio.trackEvent('purchase', { plan: 'pro' })`.
+  Users are counted by a random id kept in `localStorage`; a new session starts after 30 minutes
+  in a hidden tab. Turn it off with `analytics: false`.
 
 The queue is kept in `localStorage`, so logs from a closed tab are sent on the
 next visit. Options are the same as [`@api-studio-core/react-native`](../react-native),

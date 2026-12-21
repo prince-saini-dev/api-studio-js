@@ -27,3 +27,8 @@ The SDK records:
 The offline queue lives in a file in `os.tmpdir()`. Set `queueFile` to move it,
 or `queueFile: false` on read-only hosts. Call `await ApiStudio.close()` before
 a short-lived script or serverless function returns, so nothing is lost.
+
+## App analytics
+
+Off in Node: a server is not an app user. Pass `analytics: true` to send your own events
+(`ApiStudio.trackEvent('import_finished', { rows: 120 })`) to the portal's Analytics page.

@@ -41,7 +41,9 @@ describe('React Native SDK', () => {
     });
     expect(queued[0].breadcrumbs.map((b: any) => b.message)).toEqual(['Cart', 'Cart → Checkout']);
     expect(queued[0].device.install_id).toBeTruthy();
-    expect(sent[0].events[0].exception_type).toBe('TypeError');
+    // The launch also sent the analytics session; the crash went in its own error batch.
+    expect(sent.find((body) => body.events?.[0]?.exception_type)?.events[0].exception_type).toBe('TypeError');
+    expect(sent.some((body) => body.events?.[0]?.event_name === 'session_start')).toBe(true);
 
     await ApiStudio.close();
     globalThis.fetch = realFetch;

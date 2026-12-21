@@ -196,6 +196,8 @@ function adapter(options: NodeOptions): PlatformAdapter {
   const file = options.queueFile === false ? undefined : options.queueFile ?? path.join(os.tmpdir(), `apistudio-${keyHash}.json`);
   return {
     sdk: { name: 'api_studio.node', version: SDK_VERSION, platform: 'node' },
+    // A server is not an app user: app analytics only with `analytics: true`.
+    analyticsByDefault: false,
     fetch: nativeFetch,
     device: () => ({ os: process.platform, os_version: os.release(), runtime: `node ${process.version}`, arch: process.arch }),
     storage: file ? fileStorage(file) : undefined,

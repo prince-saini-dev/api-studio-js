@@ -2,6 +2,11 @@
 
 All packages share one version.
 
+## Unreleased
+
+### Added
+- **App analytics for the portal's Analytics page.** With an API key, the SDKs send `session_start` (on launch, and after 30 minutes or more in the background), a `screen_view` for every screen and your own events from the new `ApiStudio.trackEvent(name, parameters)`. Browser: every page path, automatically. React Native: every route `trackNavigation` sees. `trackScreen(name)` now also feeds analytics. Users are counted by the install id. Events go in batches every 30 s and when the app goes to the background. Turn it off with `init({ analytics: false })`. Node: off unless `analytics: true` (a server is not an app user).
+
 ## 0.2.0
 
 ### Added

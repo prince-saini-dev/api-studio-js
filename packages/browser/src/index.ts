@@ -97,10 +97,13 @@ function installErrorHandlers(client: ApiStudioClient): () => void {
 function installNavigation(client: ApiStudioClient): () => void {
   let previous = location.pathname + location.search;
   client.trail?.screen(location.pathname);
+  // Analytics screens are paths, without the query, so /item?id=1 and /item?id=2 count as one screen.
+  client.trackAnalyticsScreen(location.pathname);
   const record = () => {
     const current = location.pathname + location.search;
     if (current === previous) return;
     client.addBreadcrumb({ category: 'navigation', message: `${previous} → ${current}`, data: { from: previous, to: current } });
+    client.trackAnalyticsScreen(location.pathname);
     previous = current;
   };
   const { pushState, replaceState } = history;
@@ -189,15 +192,25 @@ function adapter(options: BrowserOptions): PlatformAdapter {
       }
       // Save the queue when the tab is hidden or closed; it is sent on the next visit.
       const onHide = () => {
-        client.trail?.setPaused(document.visibilityState === 'hidden');
-        if (document.visibilityState === 'hidden') void client.persist().then(() => client.flush(true));
+        const hidden = document.visibilityState === 'hidden';
+        client.trail?.setPaused(hidden);
+        if (hidden) {
+          client.onBackground();
+          void client.persist().then(() => client.flush(true));
+        } else {
+          client.onForeground();
+        }
       };
       const onPageHide = () => {
         client.trail?.setPaused(true);
+        client.onBackground();
         void client.persist();
       };
       // A page restored from the back/forward cache is in use again.
-      const onPageShow = () => client.trail?.setPaused(document.visibilityState === 'hidden');
+      const onPageShow = () => {
+        client.trail?.setPaused(document.visibilityState === 'hidden');
+        if (document.visibilityState !== 'hidden') client.onForeground();
+      };
       addEventListener('pageshow', onPageShow);
       document.addEventListener('visibilitychange', onHide);
       addEventListener('pagehide', onPageHide);

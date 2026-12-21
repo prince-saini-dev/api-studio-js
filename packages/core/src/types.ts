@@ -142,6 +142,13 @@ export interface ApiStudioOptions {
    * errors are sent immediately with the logs that led to them.
    */
   flushIntervalMs?: number;
+  /**
+   * App analytics for the portal's Analytics page: sessions, screen views and
+   * your own events from `trackEvent`. On whenever an API key is set (off by
+   * default in the Node SDK); users are counted by a random install id kept
+   * on the device. Set false to send none.
+   */
+  analytics?: boolean;
   /** Items kept per queue while offline; the oldest are dropped. Default 500. */
   maxQueueSize?: number;
   /** Persists the offline queue across launches. */
@@ -167,6 +174,8 @@ export interface PlatformAdapter {
   fetch: typeof fetch;
   device(): DeviceInfo;
   storage?: KeyValueStorage;
+  /** Whether app analytics are on when `options.analytics` is not set. Default true. */
+  analyticsByDefault?: boolean;
   /** True when the platform reports app pauses with `client.trail.setPaused`. */
   tracksLifecycle?: boolean;
   /** Hook up automatic capture; returns a function that undoes it. */

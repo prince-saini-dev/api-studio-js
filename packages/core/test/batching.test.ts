@@ -20,7 +20,8 @@ function slowBackend(latencyMs = 300) {
 
 function startClient(backend: ReturnType<typeof slowBackend>, flushIntervalMs?: number) {
   const client = new ApiStudioClient(
-    { apiKey: 'key', baseUrl: BASE, ...(flushIntervalMs ? { flushIntervalMs } : {}) },
+    // Analytics off: these tests count log and error uploads (analytics.test.ts covers analytics).
+    { apiKey: 'key', baseUrl: BASE, analytics: false, ...(flushIntervalMs ? { flushIntervalMs } : {}) },
     {
       sdk: { name: 'api_studio.test', version: '0.0.0', platform: 'test' },
       fetch: backend.fetch,

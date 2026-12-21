@@ -39,7 +39,21 @@ ApiStudio.setUser({ id: tester.id, email: tester.email, name: tester.name });
 ApiStudio.setUser(null); // on sign-out
 ```
 
-## Screens as breadcrumbs (React Navigation)
+## App analytics
+
+With an API key, the portal's **Analytics** page shows active users, sessions, screens and your own
+events. Screens come from `trackNavigation` (below) or `ApiStudio.trackScreen(name)`.
+
+```ts
+ApiStudio.trackEvent('purchase', { plan: 'pro', amount: 499 });
+```
+
+`session_start` is sent on launch and when the app comes back after 30 minutes or more in the
+background. Users are counted by a random install id kept in `storage`; do not put personal data in
+parameters. Events go in batches every 30 s and when the app goes to the background. Turn it off with
+`analytics: false`.
+
+## Screens (React Navigation)
 
 ```tsx
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';

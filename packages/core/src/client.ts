@@ -1,3 +1,10 @@
+import {
+  ANALYTICS_BATCH,
+  ANALYTICS_FLUSH_MS,
+  ANALYTICS_MAX_QUEUE,
+  AnalyticsState,
+  type AnalyticsEvent,
+} from './analytics';
 import { captureText, type CapturedBody } from './body';
 import { PersistentQueue } from './queue';
 import { parseQuery, Redactor } from './redaction';
@@ -60,6 +67,12 @@ export class ApiStudioClient {
   private readonly errorQueue: PersistentQueue<ErrorEvent>;
   private readonly logUploader: Uploader<ApiLog>;
   private readonly errorUploader: Uploader<ErrorEvent>;
+  /** Session and current screen for app analytics. */
+  readonly analytics = new AnalyticsState(randomId);
+  private readonly analyticsQueue: PersistentQueue<AnalyticsEvent>;
+  private readonly analyticsUploader: Uploader<AnalyticsEvent>;
+  private lastAnalyticsFlush = 0;
+  private installIdReady?: Promise<void>;
   private timer?: ReturnType<typeof setInterval>;
   private failureTimer?: ReturnType<typeof setTimeout>;
   private uninstall?: () => void;
@@ -88,6 +101,7 @@ export class ApiStudioClient {
     const onError = (error: unknown) => this.debug('Storage error', error);
     this.logQueue = new PersistentQueue<ApiLog>('apistudio.logs', this.options.maxQueueSize, storage, onError);
     this.errorQueue = new PersistentQueue<ErrorEvent>('apistudio.errors', this.options.maxQueueSize, storage, onError);
+    this.analyticsQueue = new PersistentQueue<AnalyticsEvent>('apistudio.analytics', ANALYTICS_MAX_QUEUE, storage, onError);
     if (options.activityTrail) {
       this.trail = new ActivityTrail(options.activityTrail === true ? {} : options.activityTrail, this.sessionId, this.redactor, storage, onError);
     }
@@ -108,6 +122,13 @@ export class ApiStudioClient {
       batchSize: ERROR_BATCH,
       shrink: shrinkError,
     });
+    this.analyticsUploader = new Uploader({
+      ...common,
+      url: `${this.options.baseUrl}/api/v1/analytics/events`,
+      queue: this.analyticsQueue,
+      wrap: (events) => ({ events }),
+      batchSize: ANALYTICS_BATCH,
+    });
   }
 
   get enabled(): boolean {
@@ -119,10 +140,16 @@ export class ApiStudioClient {
     return Boolean(this.options.apiKey);
   }
 
+  /** App analytics go only with an API key, and can be turned off with `analytics: false`. */
+  get analyticsOn(): boolean {
+    return this.uploads && this.enabled && (this.options.analytics ?? this.adapter.analyticsByDefault ?? true);
+  }
+
   /** Hooks up automatic capture and starts sending. Called by `ApiStudio.init`. */
   start(): void {
     if (!this.enabled) return;
-    void this.loadInstallId();
+    this.installIdReady = this.loadInstallId();
+    if (this.analyticsOn) this.startSession();
     if (this.trail) {
       this.trail.record({ category: 'app', message: 'App started', data: { ...this.app } });
       void this.trail.prune();
@@ -147,6 +174,72 @@ export class ApiStudioClient {
     this.uninstall = undefined;
     void this.trail?.persist();
     return this.flush(true);
+  }
+
+  // ---- analytics ------------------------------------------------------
+
+  /** Records one of the app's own events for the portal's Analytics page. */
+  trackEvent(name: string, parameters?: Record<string, unknown> | null): void {
+    if (!this.analyticsOn) return;
+    try {
+      const event = this.analytics.event(name, parameters);
+      if (event) this.queueAnalytics(event);
+    } catch (error) {
+      this.debug('Could not record an event', error);
+    }
+  }
+
+  /** Records a `screen_view` for analytics only; a repeat of the screen already on top is ignored. */
+  trackAnalyticsScreen(name: string, parameters?: Record<string, unknown> | null): void {
+    if (!this.analyticsOn) return;
+    try {
+      if (this.analytics.enterScreen(name) === undefined) return;
+      const event = this.analytics.event('screen_view', parameters);
+      if (event) this.queueAnalytics(event);
+    } catch (error) {
+      this.debug('Could not record a screen', error);
+    }
+  }
+
+  /** The app went to the background (or the tab was hidden). Platform packages call it. */
+  onBackground(): void {
+    this.analytics.onBackground();
+  }
+
+  /** The app is in use again: a new session starts after 30 minutes or more in the background. */
+  onForeground(): void {
+    if (this.analytics.onForeground() && this.analyticsOn) this.startSession();
+  }
+
+  private startSession(): void {
+    this.analytics.newSession();
+    const device = this.device();
+    const parameters: Record<string, unknown> = {
+      platform: this.adapter.sdk.platform,
+      sdk: this.adapter.sdk.platform,
+      sdk_version: this.adapter.sdk.version,
+    };
+    if (device.os_version) parameters.os_version = device.os_version;
+    if (this.app?.version) parameters.app_version = this.app.version;
+    if (this.app?.build) parameters.app_build = this.app.build;
+    this.trackEvent('session_start', parameters);
+  }
+
+  /** The install id (the anonymous user) is read from storage first, so early events still carry it. */
+  private queueAnalytics(event: AnalyticsEvent): void {
+    const push = () => {
+      if (this.installId) event.anonymous_user_id = this.installId;
+      this.analyticsQueue.push(event);
+      if (this.timer && this.analyticsQueue.size >= ANALYTICS_BATCH) void this.flushAnalytics(false);
+    };
+    if (this.installId || !this.installIdReady) push();
+    else void this.installIdReady.then(push, push);
+  }
+
+  private async flushAnalytics(force: boolean): Promise<void> {
+    if (!this.analyticsOn) return;
+    this.lastAnalyticsFlush = Date.now();
+    await this.analyticsUploader.flush(force);
   }
 
   // ---- context --------------------------------------------------------
@@ -298,9 +391,10 @@ export class ApiStudioClient {
     }
   }
 
-  /** Records the screen the user is on, for crashes and problem reports. */
-  trackScreen(name: string): void {
+  /** Records the screen the user is on, for analytics, crashes and problem reports. */
+  trackScreen(name: string, parameters?: Record<string, unknown> | null): void {
     this.addBreadcrumb({ category: 'navigation', message: name, data: { to: name } });
+    this.trackAnalyticsScreen(name, parameters);
   }
 
   /** Records a tap on `label`, for crashes and problem reports. */
@@ -394,14 +488,22 @@ export class ApiStudioClient {
     try {
       await this.errorUploader.flush(force);
       await this.logUploader.flush(force);
+      const due =
+        force || this.analyticsQueue.size >= ANALYTICS_BATCH || Date.now() - this.lastAnalyticsFlush >= ANALYTICS_FLUSH_MS;
+      if (due) await this.flushAnalytics(force);
     } catch (error) {
       this.debug('Flush failed', error);
     }
   }
 
-  /** Saves both queues right away; crash handlers await this before the app dies. */
+  /** Saves the queues right away; crash handlers await this before the app dies. */
   persist(): Promise<void> {
-    return Promise.all([this.errorQueue.persistNow(), this.logQueue.persistNow(), this.trail?.persist()]).then(() => undefined);
+    return Promise.all([
+      this.errorQueue.persistNow(),
+      this.logQueue.persistNow(),
+      this.analyticsQueue.persistNow(),
+      this.trail?.persist(),
+    ]).then(() => undefined);
   }
 
   private async loadInstallId(): Promise<void> {

@@ -1,4 +1,5 @@
 export { ApiStudioClient, DEFAULT_BASE_URL, describeError, randomId, type RecordedRequest } from './client';
+export { cleanAnalyticsParameters, type AnalyticsEvent, type AnalyticsValue } from './analytics';
 export { captureRequestBody, captureText, isTextualContentType, type CapturedBody } from './body';
 export { instrumentFetch, instrumentXhr } from './instrument';
 export { PersistentQueue } from './queue';
